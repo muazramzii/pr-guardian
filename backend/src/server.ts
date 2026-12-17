@@ -11,6 +11,10 @@ app.use(express.json({ limit: '1mb' }));
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'pr-guardian-backend' });
+});
+
 app.post('/api/review', async (req, res) => {
   try {
     const { language, code } = req.body;

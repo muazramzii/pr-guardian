@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -11,11 +11,23 @@ import {
   Code2,
   Sparkles,
   FileCode2,
+  Upload,
+  Zap,
+  Lock,
+  Gauge,
+  GitPullRequest,
+  Wand2,
+  Keyboard,
 } from 'lucide-react';
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'https://pr-guardian-production.up.railway.app'
+).replace(/\/+$/, '');
 
 const SAMPLE_PRS = {
   auth_sql: {
     name: 'Auth & SQL Injection',
+    shortName: 'SQL Injection',
     language: 'typescript',
     code: `app.get('/users', async (req, res) => {
   const id = req.query.id;
@@ -26,6 +38,7 @@ const SAMPLE_PRS = {
   },
   n_plus_one: {
     name: 'N+1 Query & Perf',
+    shortName: 'N+1 Perf',
     language: 'typescript',
     code: `async function getOrdersWithUsers(orderIds: string[]) {
   const results = [];
@@ -39,6 +52,7 @@ const SAMPLE_PRS = {
   },
   clean_api: {
     name: 'Clean Refund API',
+    shortName: 'Clean API',
     language: 'typescript',
     code: `app.post('/refund', async (req, res) => {
   const { orderId, amount } = req.body;
@@ -59,6 +73,86 @@ const SAMPLE_PRS = {
   },
 };
 
+const CAPABILITIES = [
+  {
+    icon: Lock,
+    title: 'Security & OWASP',
+    desc: 'Detects SQLi, XSS, auth bypass & unsafe inputs.',
+    color: 'text-rose-400 bg-rose-500/10 border-rose-500/20',
+  },
+  {
+    icon: Gauge,
+    title: 'N+1 & Performance',
+    desc: 'Spots sequential awaits, memory leaks & slow loops.',
+    color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+  },
+  {
+    icon: Zap,
+    title: 'Error & Edge Cases',
+    desc: 'Catches missing validations & unhandled rejections.',
+    color: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
+  },
+  {
+    icon: GitPullRequest,
+    title: '1-Click PR Export',
+    desc: 'Generates ready-to-paste GitHub PR review comments.',
+    color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+  },
+];
+
+function ScoreRing({ score }) {
+  const clamped = Math.max(0, Math.min(100, Number(score) || 0));
+  const radius = 28;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+
+  const strokeColor =
+    clamped >= 80
+      ? 'stroke-emerald-400'
+      : clamped >= 50
+      ? 'stroke-amber-400'
+      : 'stroke-rose-400';
+
+  const textColor =
+    clamped >= 80
+      ? 'text-emerald-300'
+      : clamped >= 50
+      ? 'text-amber-300'
+      : 'text-rose-300';
+
+  return (
+    <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+      <svg className="w-20 h-20 -rotate-90" viewBox="0 0 68 68">
+        <circle
+          cx="34"
+          cy="34"
+          r={radius}
+          fill="none"
+          strokeWidth="5"
+          className="stroke-slate-800"
+        />
+        <circle
+          cx="34"
+          cy="34"
+          r={radius}
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className={`${strokeColor} transition-all duration-700 ease-out`}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className={`text-xl font-bold leading-none ${textColor}`}>
+          {clamped}
+        </span>
+        <span className="text-[10px] text-slate-500 mt-0.5">/ 100</span>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [selectedSample, setSelectedSample] = useState('auth_sql');
   const [language, setLanguage] = useState('typescript');
@@ -68,19 +162,36 @@ export default function App() {
   const [isScanning, setIsScanning] = useState(false);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [appliedId, setAppliedId] = useState(null);
+  const [apiStatus, setApiStatus] = useState('checking');
+  const [focusedLine, setFocusedLine] = useState(null);
 
-  const handleSampleChange = (e) => {
-    const key = e.target.value;
+  const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE_URL}/health`)
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then(() => {
+        if (active) setApiStatus('online');
+      })
+      .catch(() => {
+        if (active) setApiStatus('offline');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSampleSelect = (key) => {
     setSelectedSample(key);
     setLanguage(SAMPLE_PRS[key].language);
     setCode(SAMPLE_PRS[key].code);
     setReport(null);
     setError('');
+    setFocusedLine(null);
   };
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || 'https://pr-guardian-production.up.railway.app'
-).replace(/\/+$/, '');
 
   const runAudit = async () => {
     if (!code.trim()) {
@@ -90,6 +201,7 @@ const API_BASE_URL = (
     setIsScanning(true);
     setError('');
     setFilter('ALL');
+    setFocusedLine(null);
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/review`, {
@@ -105,6 +217,7 @@ const API_BASE_URL = (
 
       const data = await res.json();
       setReport(data);
+      setApiStatus('online');
     } catch (err) {
       setError(
         err.message ||
@@ -121,6 +234,60 @@ const API_BASE_URL = (
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const applyFixToEditor = (issue, idx) => {
+    if (!issue.original_code || !issue.suggested_code) return;
+    if (code.includes(issue.original_code)) {
+      setCode((prev) => prev.replace(issue.original_code, issue.suggested_code));
+      setAppliedId(`apply-${idx}`);
+      setTimeout(() => setAppliedId(null), 2000);
+    } else {
+      copyText(issue.suggested_code, `fix-${idx}`);
+    }
+  };
+
+  const handleFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result;
+      if (typeof text === 'string') {
+        setCode(text);
+        setSelectedSample('');
+        setReport(null);
+        setError('');
+        const ext = file.name.split('.').pop()?.toLowerCase();
+        if (ext === 'py') setLanguage('python');
+        else if (ext === 'sql') setLanguage('sql');
+        else if (ext === 'php') setLanguage('php');
+        else if (ext === 'js' || ext === 'jsx') setLanguage('javascript');
+        else if (ext === 'ts' || ext === 'tsx') setLanguage('typescript');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleEditorKeyDown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!isScanning) runAudit();
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const el = textareaRef.current;
+      if (!el) return;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const updated = code.substring(0, start) + '  ' + code.substring(end);
+      setCode(updated);
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 2;
+      });
+    }
+  };
+
   const filteredIssues =
     report?.issues?.filter((issue) =>
       filter === 'ALL' ? true : issue.severity === filter
@@ -133,67 +300,133 @@ const API_BASE_URL = (
     LOW: report?.issues?.filter((i) => i.severity === 'LOW').length || 0,
   };
 
+  const issueLinesMap = {};
+  (report?.issues || []).forEach((issue) => {
+    if (issue.line && !issueLinesMap[issue.line]) {
+      issueLinesMap[issue.line] = issue.severity;
+    }
+  });
+
   const getVerdictStyle = (verdict) => {
     if (verdict === 'APPROVE')
-      return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
     if (verdict === 'REVIEW NEEDED')
-      return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
-    return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+      return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+    return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
   };
 
   const getSeverityBadge = (severity) => {
     switch (severity) {
       case 'CRITICAL':
-        return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+        return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
       case 'HIGH':
-        return 'bg-orange-500/20 text-orange-300 border-orange-500/40';
+        return 'bg-orange-500/15 text-orange-300 border-orange-500/40';
       case 'MEDIUM':
-        return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+        return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
       default:
-        return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+        return 'bg-sky-500/15 text-sky-300 border-sky-500/40';
+    }
+  };
+
+  const getSeverityAccent = (severity) => {
+    switch (severity) {
+      case 'CRITICAL':
+        return 'border-l-rose-500';
+      case 'HIGH':
+        return 'border-l-orange-500';
+      case 'MEDIUM':
+        return 'border-l-amber-500';
+      default:
+        return 'border-l-sky-500';
+    }
+  };
+
+  const getLineDotColor = (severity) => {
+    switch (severity) {
+      case 'CRITICAL':
+        return 'bg-rose-500';
+      case 'HIGH':
+        return 'bg-orange-500';
+      case 'MEDIUM':
+        return 'bg-amber-400';
+      default:
+        return 'bg-sky-400';
     }
   };
 
   const lines = code.split('\n');
+  const totalIssues = report?.issues?.length || 0;
 
   return (
-    <div className="min-h-screen bg-[#0d1117] text-slate-200 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#0b0f17] text-slate-200 flex flex-col font-sans">
       {/* Top Navbar */}
-      <header className="border-b border-slate-800 bg-[#161b22] px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+      <header className="border-b border-slate-800/90 bg-[#111622]/95 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-400">
+          <div className="p-2 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 shadow-inner">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-white flex items-center gap-2">
-              PR Guardian
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-white">
+                PR Guardian
+              </h1>
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
                 Gemini AI
               </span>
-            </h1>
-            <p className="text-xs text-slate-400">
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+                  apiStatus === 'online'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                    : apiStatus === 'offline'
+                    ? 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    apiStatus === 'online'
+                      ? 'bg-emerald-400 animate-pulse'
+                      : apiStatus === 'offline'
+                      ? 'bg-rose-400'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                {apiStatus === 'online'
+                  ? 'API Online'
+                  : apiStatus === 'offline'
+                  ? 'API Offline'
+                  : 'Checking API'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 hidden sm:block">
               AI-Powered Code Review, Security & Architecture Checker
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <select
-            value={selectedSample}
-            onChange={handleSampleChange}
-            className="bg-[#0d1117] border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-indigo-500"
-          >
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Sample Pills */}
+          <div className="flex items-center bg-[#0b0f17] p-1 rounded-lg border border-slate-800">
             {Object.entries(SAMPLE_PRS).map(([key, sample]) => (
-              <option key={key} value={key}>
-                Sample: {sample.name}
-              </option>
+              <button
+                key={key}
+                onClick={() => handleSampleSelect(key)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                  selectedSample === key
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                {sample.shortName}
+              </button>
             ))}
-          </select>
+          </div>
 
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
-            className="bg-[#0d1117] border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-indigo-500"
+            aria-label="Programming Language"
+            className="bg-[#0b0f17] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs font-medium rounded-lg px-3 py-1.5 focus:outline-none focus:border-indigo-500 cursor-pointer"
           >
             <option value="typescript">TypeScript</option>
             <option value="javascript">JavaScript</option>
@@ -205,54 +438,134 @@ const API_BASE_URL = (
       </header>
 
       {/* Main Split Workspace */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
         {/* Left Panel: Code Input */}
-        <section className="flex flex-col h-[calc(100vh-65px)]">
-          <div className="px-5 py-3 border-b border-slate-800 flex items-center justify-between bg-[#0d1117]">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+        <section className="flex flex-col min-h-[460px] lg:h-[calc(100vh-65px)] bg-[#0b0f17]">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2 bg-[#0f141f]">
+            <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-300 uppercase">
               <FileCode2 className="w-4 h-4 text-indigo-400" />
-              INPUT: GIT DIFF / CODE SNIPPET
+              Git Diff / Code Snippet
             </div>
-            <span className="text-xs text-slate-500">{lines.length} lines</span>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-500 font-mono hidden sm:inline">
+                {lines.length} lines · {code.length} chars
+              </span>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".ts,.tsx,.js,.jsx,.py,.sql,.php,.diff,.patch,.txt"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border border-slate-700/70 transition cursor-pointer"
+                title="Upload code or .diff file"
+              >
+                <Upload className="w-3.5 h-3.5 text-indigo-400" />
+                Upload
+              </button>
+
+              <button
+                onClick={() => copyText(code, 'code')}
+                disabled={!code}
+                className="flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700/80 disabled:opacity-40 text-slate-300 border border-slate-700/70 transition cursor-pointer"
+                title="Copy code"
+              >
+                {copiedId === 'code' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 flex overflow-auto bg-[#0d1117] font-mono text-sm">
-            {/* Line Numbers */}
-            <div className="py-4 px-3 text-right text-slate-600 select-none border-r border-slate-800/60 bg-[#0d1117]">
-              {lines.map((_, i) => (
-                <div key={i} className="leading-6">
-                  {i + 1}
-                </div>
-              ))}
+          <div className="flex-1 flex overflow-auto bg-[#0b0f17] font-mono text-sm">
+            {/* Line Numbers with Issue Indicators */}
+            <div className="py-4 px-2.5 text-right text-slate-600 select-none border-r border-slate-800/60 bg-[#0d121c] min-w-[3.25rem]">
+              {lines.map((_, i) => {
+                const lineNum = i + 1;
+                const issueSeverity = issueLinesMap[lineNum];
+                const isFocused = focusedLine === lineNum;
+                return (
+                  <div
+                    key={lineNum}
+                    className={`leading-6 px-1.5 rounded flex items-center justify-end gap-1.5 ${
+                      isFocused
+                        ? 'bg-indigo-500/20 text-indigo-300 font-semibold'
+                        : issueSeverity
+                        ? 'text-slate-300'
+                        : ''
+                    }`}
+                  >
+                    {issueSeverity && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${getLineDotColor(
+                          issueSeverity
+                        )}`}
+                        title={`${issueSeverity} issue on line ${lineNum}`}
+                      />
+                    )}
+                    <span>{lineNum}</span>
+                  </div>
+                );
+              })}
             </div>
+
             {/* Editable Code Area */}
             <textarea
+              ref={textareaRef}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setSelectedSample('');
+              }}
+              onKeyDown={handleEditorKeyDown}
               spellCheck={false}
               placeholder="Paste your Git diff or code snippet here..."
-              className="flex-1 p-4 bg-transparent text-slate-100 leading-6 resize-none focus:outline-none min-h-full"
+              className="flex-1 p-4 bg-transparent text-slate-100 leading-6 resize-none focus:outline-none min-h-full placeholder:text-slate-600"
             />
           </div>
 
           {/* Left Footer Actions */}
-          <div className="p-4 border-t border-slate-800 bg-[#161b22] flex items-center justify-between gap-3">
-            <button
-              onClick={() => {
-                setCode('');
-                setReport(null);
-                setError('');
-              }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 transition cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-              Clear
-            </button>
+          <div className="px-4 sm:px-5 py-3 border-t border-slate-800/90 bg-[#111622] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setCode('');
+                  setReport(null);
+                  setError('');
+                  setSelectedSample('');
+                  setFocusedLine(null);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear
+              </button>
+
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-500">
+                <Keyboard className="w-3.5 h-3.5" />
+                <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 border border-slate-700 text-slate-300">
+                  Ctrl/⌘ + Enter
+                </kbd>
+                to audit
+              </span>
+            </div>
 
             <button
               onClick={runAudit}
               disabled={isScanning}
-              className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 transition cursor-pointer shadow-lg shadow-indigo-600/20"
+              className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 transition cursor-pointer shadow-lg shadow-indigo-600/25"
             >
               {isScanning ? (
                 <>
@@ -270,16 +583,16 @@ const API_BASE_URL = (
         </section>
 
         {/* Right Panel: Audit Report */}
-        <section className="flex flex-col h-[calc(100vh-65px)] bg-[#0d1117]">
-          <div className="px-5 py-3 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+        <section className="flex flex-col min-h-[460px] lg:h-[calc(100vh-65px)] bg-[#0b0f17]">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-800/90 flex items-center justify-between bg-[#0f141f]">
+            <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-300 uppercase">
               <Code2 className="w-4 h-4 text-emerald-400" />
-              AUDIT REPORT
+              Audit Report
             </div>
             {report && (
               <button
                 onClick={() => copyText(report.pr_comment_markdown, 'md')}
-                className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+                className="flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition cursor-pointer"
               >
                 {copiedId === 'md' ? (
                   <>
@@ -289,14 +602,14 @@ const API_BASE_URL = (
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    Copy GitHub PR Comment
+                    Copy PR Comment
                   </>
                 )}
               </button>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
             {error && (
               <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -308,71 +621,160 @@ const API_BASE_URL = (
             )}
 
             {!report && !isScanning && !error && (
-              <div className="h-full flex flex-col items-center justify-center text-center px-6">
-                <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700/60 mb-4">
-                  <ShieldAlert className="w-10 h-10 text-indigo-400" />
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8">
+                <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 mb-4 shadow-lg shadow-indigo-500/5">
+                  <ShieldAlert className="w-9 h-9 text-indigo-400" />
                 </div>
-                <h2 className="text-lg font-semibold text-white">
+                <h2 className="text-lg font-bold text-white">
                   Ready to Audit Your Code
                 </h2>
-                <p className="text-sm text-slate-400 max-w-sm mt-2">
-                  Pick a sample PR from the top menu or paste your own Git diff,
-                  then click <span className="text-indigo-400 font-medium">Run PR Audit</span> to scan for security flaws, performance bottlenecks, and fixes.
+                <p className="text-sm text-slate-400 max-w-md mt-1.5">
+                  Select a sample PR above or paste your own Git diff, then run an
+                  instant AI security & architecture review.
                 </p>
+
+                <button
+                  onClick={runAudit}
+                  className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition cursor-pointer shadow-md shadow-indigo-600/25"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  Audit Current Snippet
+                </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-lg mt-7 text-left">
+                  {CAPABILITIES.map((cap) => {
+                    const Icon = cap.icon;
+                    return (
+                      <div
+                        key={cap.title}
+                        className="p-3.5 rounded-xl bg-[#111622] border border-slate-800/90 flex items-start gap-3"
+                      >
+                        <div className={`p-2 rounded-lg border shrink-0 ${cap.color}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-xs font-semibold text-slate-200">
+                            {cap.title}
+                          </h3>
+                          <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                            {cap.desc}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
             {isScanning && (
-              <div className="h-full flex flex-col items-center justify-center text-center space-y-3">
-                <Sparkles className="w-8 h-8 text-indigo-400 animate-spin" />
-                <p className="text-sm font-medium text-slate-300">
-                  Scanning security patterns & performance bottlenecks...
-                </p>
-                <p className="text-xs text-slate-500">
-                  Calling Gemini API via PR Guardian backend
-                </p>
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10 space-y-5">
+                <div className="relative">
+                  <div className="w-14 h-14 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center">
+                    <Sparkles className="w-7 h-7 text-indigo-400 animate-spin" />
+                  </div>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">
+                    Auditing Code with Gemini AI...
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Inspecting security flaws, N+1 queries & generating diff fixes
+                  </p>
+                </div>
+                <div className="w-full max-w-xs space-y-2 text-left">
+                  {[
+                    'Parsing syntax & control flow',
+                    'Scanning OWASP & performance patterns',
+                    'Building structured PR report',
+                  ].map((step, i) => (
+                    <div
+                      key={step}
+                      className="flex items-center gap-2.5 text-xs text-slate-400 bg-[#111622] border border-slate-800/80 px-3 py-2 rounded-lg"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"
+                        style={{ animationDelay: `${i * 200}ms` }}
+                      />
+                      {step}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
             {report && !isScanning && (
               <>
                 {/* Score & Verdict Card */}
-                <div className="p-4 rounded-xl bg-[#161b22] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-full border-4 border-indigo-500/40 bg-[#0d1117] flex flex-col items-center justify-center">
-                      <span className="text-xl font-bold text-white leading-none">
-                        {report.score}
-                      </span>
-                      <span className="text-[10px] text-slate-500">/100</span>
-                    </div>
-                    <div>
-                      <span
-                        className={`inline-block text-xs font-bold px-2.5 py-0.5 rounded-full border ${getVerdictStyle(
-                          report.verdict
-                        )}`}
-                      >
-                        STATUS: {report.verdict}
-                      </span>
-                      <p className="text-sm text-slate-300 mt-1.5 max-w-md">
+                <div className="p-4 sm:p-5 rounded-xl bg-[#111622] border border-slate-800/90 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                    <ScoreRing score={report.score} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-block text-xs font-bold px-2.5 py-0.5 rounded-full border ${getVerdictStyle(
+                            report.verdict
+                          )}`}
+                        >
+                          {report.verdict}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {totalIssues} {totalIssues === 1 ? 'issue' : 'issues'} detected
+                        </span>
+                      </div>
+                      <p className="text-sm text-slate-300 mt-2 leading-relaxed">
                         {report.summary}
                       </p>
                     </div>
                   </div>
+
+                  {/* Mini Severity Distribution Bar */}
+                  {totalIssues > 0 && (
+                    <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden flex">
+                      {counts.CRITICAL > 0 && (
+                        <div
+                          className="bg-rose-500 h-full"
+                          style={{ width: `${(counts.CRITICAL / totalIssues) * 100}%` }}
+                          title={`Critical: ${counts.CRITICAL}`}
+                        />
+                      )}
+                      {counts.HIGH > 0 && (
+                        <div
+                          className="bg-orange-500 h-full"
+                          style={{ width: `${(counts.HIGH / totalIssues) * 100}%` }}
+                          title={`High: ${counts.HIGH}`}
+                        />
+                      )}
+                      {counts.MEDIUM > 0 && (
+                        <div
+                          className="bg-amber-400 h-full"
+                          style={{ width: `${(counts.MEDIUM / totalIssues) * 100}%` }}
+                          title={`Medium: ${counts.MEDIUM}`}
+                        />
+                      )}
+                      {counts.LOW > 0 && (
+                        <div
+                          className="bg-sky-400 h-full"
+                          style={{ width: `${(counts.LOW / totalIssues) * 100}%` }}
+                          title={`Low: ${counts.LOW}`}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Filter Tabs */}
                 <div className="flex flex-wrap gap-2">
                   {['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((tab) => {
-                    const count =
-                      tab === 'ALL' ? report.issues?.length || 0 : counts[tab];
+                    const count = tab === 'ALL' ? totalIssues : counts[tab];
                     return (
                       <button
                         key={tab}
                         onClick={() => setFilter(tab)}
                         className={`px-3 py-1 rounded-full text-xs font-semibold border transition cursor-pointer ${
                           filter === tab
-                            ? 'bg-indigo-600 text-white border-indigo-500'
-                            : 'bg-[#161b22] text-slate-400 border-slate-800 hover:border-slate-600'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                            : 'bg-[#111622] text-slate-400 border-slate-800 hover:border-slate-600 hover:text-slate-200'
                         }`}
                       >
                         {tab} ({count})
@@ -394,11 +796,14 @@ const API_BASE_URL = (
                     filteredIssues.map((issue, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl bg-[#161b22] border border-slate-800 overflow-hidden"
+                        onClick={() => setFocusedLine(issue.line)}
+                        className={`rounded-xl bg-[#111622] border border-slate-800/90 border-l-4 ${getSeverityAccent(
+                          issue.severity
+                        )} overflow-hidden transition hover:border-slate-700`}
                       >
                         <div className="p-4 border-b border-slate-800/80">
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded border ${getSeverityBadge(
                                   issue.severity
@@ -407,26 +812,53 @@ const API_BASE_URL = (
                                 {issue.severity}
                               </span>
                               <span className="text-xs text-slate-400">
-                                {issue.category} · Line {issue.line}
+                                {issue.category}
+                              </span>
+                              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/70">
+                                Line {issue.line}
                               </span>
                             </div>
-                            <button
-                              onClick={() =>
-                                copyText(issue.suggested_code, `fix-${idx}`)
-                              }
-                              className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer"
-                            >
-                              {copiedId === `fix-${idx}` ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5" /> Copied Fix
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3.5 h-3.5" /> Copy Fix
-                                </>
-                              )}
-                            </button>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  applyFixToEditor(issue, idx);
+                                }}
+                                className="text-xs font-medium px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 flex items-center gap-1 cursor-pointer transition"
+                                title="Replace vulnerable code in editor with suggested fix"
+                              >
+                                {appliedId === `apply-${idx}` ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" /> Applied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Wand2 className="w-3.5 h-3.5" /> Apply Fix
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  copyText(issue.suggested_code, `fix-${idx}`);
+                                }}
+                                className="text-xs font-medium px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center gap-1 cursor-pointer transition"
+                              >
+                                {copiedId === `fix-${idx}` ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" /> Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" /> Copy Fix
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
+
                           <h3 className="text-sm font-bold text-white">
                             {issue.title}
                           </h3>
@@ -437,10 +869,10 @@ const API_BASE_URL = (
 
                         {/* Diff Preview */}
                         <div className="font-mono text-xs divide-y divide-slate-800/60">
-                          <div className="bg-rose-950/30 text-rose-300 px-4 py-2 overflow-x-auto whitespace-pre">
+                          <div className="bg-rose-950/30 text-rose-300 px-4 py-2.5 overflow-x-auto whitespace-pre">
                             - {issue.original_code}
                           </div>
-                          <div className="bg-emerald-950/30 text-emerald-300 px-4 py-2 overflow-x-auto whitespace-pre">
+                          <div className="bg-emerald-950/30 text-emerald-300 px-4 py-2.5 overflow-x-auto whitespace-pre">
                             + {issue.suggested_code}
                           </div>
                         </div>

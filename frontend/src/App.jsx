@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
-  ShieldCheck,
   AlertTriangle,
   CheckCircle2,
   Copy,
@@ -99,6 +98,47 @@ const CAPABILITIES = [
     color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
   },
 ];
+
+function PrGuardianLogo({ className = 'w-9 h-9' }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 40 40"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="pg-nav-bg" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4f46e5" />
+          <stop offset="100%" stopColor="#0ea5e9" />
+        </linearGradient>
+        <linearGradient id="pg-nav-shield" x1="10" y1="7" x2="30" y2="33" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+          <stop offset="100%" stopColor="#c7d2fe" stopOpacity="0.9" />
+        </linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="11" fill="url(#pg-nav-bg)" />
+      <path
+        d="M20 7.5L10 11.8v7.6c0 6.3 4.25 11.95 10 13.6 5.75-1.65 10-7.3 10-13.6v-7.6L20 7.5z"
+        fill="#0b0f17"
+        fillOpacity="0.35"
+        stroke="url(#pg-nav-shield)"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <circle cx="16.2" cy="16.2" r="1.9" fill="#34d399" />
+      <circle cx="16.2" cy="24.2" r="1.9" fill="#34d399" />
+      <circle cx="24" cy="22.5" r="1.9" fill="#38bdf8" />
+      <path
+        d="M16.2 18.1v4.2M18.1 16.2h2.9a3 3 0 0 1 3 3v1.4"
+        stroke="#e2e8f0"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 function ScoreRing({ score }) {
   const clamped = Math.max(0, Math.min(100, Number(score) || 0));
@@ -362,9 +402,7 @@ export default function App() {
       {/* Top Navbar */}
       <header className="border-b border-slate-800/90 bg-[#111622]/95 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 shadow-inner">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
+          <PrGuardianLogo className="w-9 h-9 shrink-0 shadow-lg shadow-indigo-500/20 rounded-xl" />
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base sm:text-lg font-bold tracking-tight text-white">

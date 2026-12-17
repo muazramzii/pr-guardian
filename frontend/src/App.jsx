@@ -78,6 +78,10 @@ export default function App() {
     setError('');
   };
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'https://pr-guardian-production.up.railway.app'
+).replace(/\/+$/, '');
+
   const runAudit = async () => {
     if (!code.trim()) {
       setError('Please paste a code snippet or Git diff first.');
@@ -88,7 +92,7 @@ export default function App() {
     setFilter('ALL');
 
     try {
-      const res = await fetch('http://localhost:3001/api/review', {
+      const res = await fetch(`${API_BASE_URL}/api/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ language, code }),
@@ -104,7 +108,7 @@ export default function App() {
     } catch (err) {
       setError(
         err.message ||
-          'Failed to connect to backend. Make sure backend is running on port 3001.'
+          'Failed to connect to backend API. Please try again.'
       );
     } finally {
       setIsScanning(false);
@@ -325,7 +329,7 @@ export default function App() {
                   Scanning security patterns & performance bottlenecks...
                 </p>
                 <p className="text-xs text-slate-500">
-                  Calling Gemini API via localhost:3001
+                  Calling Gemini API via PR Guardian backend
                 </p>
               </div>
             )}
